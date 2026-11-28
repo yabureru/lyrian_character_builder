@@ -20355,7 +20355,7 @@ var LOG_KINDS = {
   ipuse: { label: "Other IP action (use the week's IP)", useIp: true, text: "Crafting / Gather / Appraise..." },
   // Mirane guide: 75 EXP per week of lockout (part of a week counts as a whole week), +25 a week for a journal.
   expo:  { label: "Expedition, 1 week locked out (+75 EXP)", exp: 75, text: "Expedition", lock: true },
-  journal: { label: "Expedition journal handed in (+25 EXP a week)", exp: 25, text: "Expedition journal" },
+  journal: { label: "Expedition journal accepted (+25 EXP for that week)", exp: 25, text: "Expedition journal accepted" },
   sale:  { label: "Sold something / Clim reward", clim: 0, text: "Sold " },
   spend: { label: "Paid for a service (not an item)", clim: 0, text: "Paid for " },
   other: { label: "Other (type the amounts)", text: "" }
@@ -20365,7 +20365,7 @@ function renderLog(){
   var L = B.log || (B.log = []), h = "<h2>Progress log</h2>";
   h += '<div class="note">Track what happens after creation, like the Mirane sheet\'s EXP &amp; Transactions tab: weekly IP, training, jobs, expeditions and Clim. ' +
        "Each week's IP has to be used that week (it doesn't carry over), so an IP action like Train just uses it; only Learn a class adds IP for your planned classes. " +
-       "Expeditions: 75 EXP for each week you're locked out (even part of a week counts as a whole week), so add one row per week or type the total; add a journal row (+25) for each week you hand one in. " +
+       "Expeditions: 75 EXP for each week you're locked out (even part of a week counts as a whole week), so add one row per week or type the total; when a week's journal is accepted, add a journal row (+25), so a week with an accepted journal is 100 EXP in total. " +
        "Everything here adds to the EXP, IP and Clim in Pools. Items you buy go in Items (they're counted there), so only log Clim you earn or spend on services.</div>";
   h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0"><select id="logKind">' +
        Object.keys(LOG_KINDS).map(function(k){ return '<option value="' + k + '">' + esc(LOG_KINDS[k].label) + "</option>"; }).join("") +
