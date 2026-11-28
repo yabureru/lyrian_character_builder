@@ -18540,7 +18540,7 @@ LC.sheetMap = {"sheet":"Character Sheet 1.2","fileSize":2316411,"startxref":116,
 <header>
   <h1>Lyrian Chronicles Planner</h1>
   <span id="hdrName" class="dim"></span>
-  <span id="viewSw" class="viewsw" style="display:none"><button data-view="now">Now</button><button data-view="plan">Plan</button><span id="viewLbl"></span></span>
+  <span id="viewSw" class="viewsw"><button data-view="plan">Plan</button><button data-view="now">Now</button><span id="viewLbl"></span></span>
   <a class="hlink" href="quick-reference.html" target="_blank" title="Rules at a glance for play: rolls, actions, conditions, keywords">Quick reference</a>
   <span class="spacer"></span>
   <span id="dataVer" class="dim small"></span>
@@ -18553,6 +18553,7 @@ LC.sheetMap = {"sheet":"Character Sheet 1.2","fileSize":2316411,"startxref":116,
   <button id="btnShare">Share</button>
   <details class="menu" id="moreMenu"><summary>More ▾</summary><div class="menulist">
     <button id="btnCompare">Compare two builds</button>
+    <button id="btnExportBoth">Export plan + now</button>
     <button id="btnSheet">Print character sheet</button>
     <button id="btnCards">Expand all sections</button>
     <hr>
@@ -18780,6 +18781,8 @@ function btGrants(key){ return B.bts.map(function(b){ var r = BTS[b.id]; return 
   .filter(function(x){ return x && x.g[key] !== undefined; }); }
 
 function isMastered(c){ return c.owned.every(Boolean); }
+// Mastered as shown on the current page: on Now, only the steps ticked for Now count.
+function isMasteredView(c){ for (var i = 0; i < c.owned.length; i++) if (!nowOwned(c, i)) return false; return true; }
 
 // Free class levels given by race / clan (e.g. Demon clan Wi = Saboteur at level 1).
 function raceUnlock(classId){
@@ -19429,15 +19432,22 @@ var C = null;
    (classes, skills, breakthroughs, roadmap) always work on the plan. The choice is remembered per browser. */
 var VIEW = null; try { VIEW = localStorage.getItem("lcp-view"); } catch (e) {}
 function playStarted(){ return !!(B.log && B.log.length); }
-function viewNow(){ return playStarted() && VIEW !== "plan"; }
+function viewNow(){ return VIEW === "now"; }
 function inView(fn){
   if (!viewNow()) return fn();
   var nw = buildNow(); if (!nw) return fn();        // everything planned is already bought
   return withBuild(nw.build, fn);
 }
+var PLAN_CARDS = ["cardClasses", "cardRoad", "cardUnlock", "cardSkills", "cardProf", "cardBreak", "cardItems"];
+var NOW_CARDS = ["cardClasses", "cardSkills", "cardBreak", "cardItems", "cardLog"];
+var ALL_PAGE_CARDS = ["cardClasses", "cardRoad", "cardUnlock", "cardSkills", "cardProf", "cardBreak", "cardItems", "cardLog"];
+function applyPage(){
+  var on = viewNow() ? NOW_CARDS : PLAN_CARDS;
+  ALL_PAGE_CARDS.forEach(function(id){ var el = $(id); if (el) el.style.display = on.indexOf(id) >= 0 ? "" : "none"; });
+}
 function renderViewSwitch(){
   var sw = $("viewSw"); if (!sw) return;
-  sw.style.display = playStarted() ? "" : "none";
+  sw.style.display = "";  // always shown, so Now/Plan can be found before the first log entry
   var now = viewNow();
   sw.querySelectorAll("button").forEach(function(b){ b.classList.toggle("on", (b.dataset.view === "now") === now); });
   $("viewLbl").textContent = now ? "Showing " + (B.name || "your character") + " now" : "Showing the full plan";
@@ -19445,15 +19455,22 @@ function renderViewSwitch(){
 }
 function render(){
   C = calc();
-  renderIdentity(); inView(renderStats); renderClasses(); renderRoad(); renderUnlock(); renderSkills(); renderProf(); renderBreak(); renderItems(); renderLog();
-  inView(renderLive); inView(renderAbil); renderViewSwitch();
+  var nwc = viewNow() ? buildNow() : null;
+  NOW_CLASSES = viewNow() ? (nwc ? nwc.build.classes : B.classes) : null;
+  renderIdentity(); inView(renderStats); renderClasses(); renderRoad(); renderUnlock(); inView(renderSkills); renderProf(); renderBreak(); renderItems(); renderLog();
+  inView(renderLive); inView(renderAbil); applyPage(); renderViewSwitch();
   $("hdrName").textContent = B.name ? "— " + B.name : "";
   saveLocal();
 }
+window.addEventListener("storage", function(e){
+  if (e.key !== SAVE_KEY || !e.newValue) return;
+  try { B = fixBuild(JSON.parse(e.newValue)); render(); } catch (err) {}
+});
 function renderSome(list){ C = calc(); list.forEach(function(f){ f === renderStats ? inView(f) : f(); }); inView(renderLive); renderViewSwitch(); saveLocal(); }
 document.addEventListener("click", function(e){
   var b = e.target.closest && e.target.closest("#viewSw button"); if (!b) return;
   VIEW = b.dataset.view; try { localStorage.setItem("lcp-view", VIEW); } catch (err) {}
+  var fresh = loadLocal(); if (fresh) B = fresh;   // pick up anything saved from the other page
   render();
 });
 // Folded sections are a per-browser preference (not part of the build), remembered in localStorage.
@@ -19704,20 +19721,27 @@ function renderClasses(){
   var h = "<h2>Classes</h2>";
   h += '<div class="note">Abilities are bought in order. Learning a class costs 1 IP + tier x 100 EXP and gives its key ability; each later step costs 100 EXP.</div>';
   if (!B.classes.length) h += '<p class="dim">No classes yet. Add one below.</p>';
-  B.classes.forEach(function(c, idx){ h += classBlock(c, idx); });
+  B.classes.forEach(function(c, idx){
+    if (viewNow() && !c.owned.some(function(o, i){ return nowOwned(c, i); })) return;   // Now: only classes with a ticked step
+    h += classBlock(c, idx);
+  });
 
-  // Picker
+  // Picker (Plan only; Now is for logging what you own)
+  if (!viewNow()) {
   h += "<h3>Add a class</h3>";
   h += '<div class="toolbar"><input type="search" id="clsSearch" placeholder="Search classes, roles, requirements..." value="' + esc(ui.classSearch) + '">' +
        '<select id="clsTier"><option value="">All tiers</option><option value="1">Tier 1</option><option value="2">Tier 2</option><option value="3">Tier 3</option></select>' +
        '<label class="small"><input type="checkbox" id="clsLocked"' + (ui.showLocked ? " checked" : "") + "> show locked</label></div>";
   h += '<div class="list" id="clsList"></div>';
+  }
   $("cardClasses").innerHTML = h;
-  $("clsTier").value = ui.classTier;
-  $("clsSearch").oninput = function(){ ui.classSearch = this.value; drawClassList(); };
-  $("clsTier").onchange = function(){ ui.classTier = this.value; drawClassList(); };
-  $("clsLocked").onchange = function(){ ui.showLocked = this.checked; drawClassList(); };
-  drawClassList();
+  if ($("clsSearch")) {
+    $("clsTier").value = ui.classTier;
+    $("clsSearch").oninput = function(){ ui.classSearch = this.value; drawClassList(); };
+    $("clsTier").onchange = function(){ ui.classTier = this.value; drawClassList(); };
+    $("clsLocked").onchange = function(){ ui.showLocked = this.checked; drawClassList(); };
+    drawClassList();
+  }
 
   document.querySelectorAll("[data-step]").forEach(function(cb){
     cb.onchange = function(){
@@ -19751,14 +19775,21 @@ function renderClasses(){
     b.onclick = function(){ B.activeSource = this.dataset.goskills; render(); $("cardSkills").scrollIntoView({behavior:"smooth"}); };
   });
 }
+// Now view: a class step is ticked only if the Now build owns it (bought, ticked in the roadmap). Plan view: the plan's own ticks.
+var NOW_CLASSES = null;
+function nowOwned(c, i){
+  if (!NOW_CLASSES) return !!c.owned[i];
+  var nc = NOW_CLASSES.filter(function(x){ return x.id === c.id; })[0];
+  return !!(nc && nc.owned[i]);
+}
 function classBlock(c, idx){
   var rec = CLASSES[c.id];
   if (!rec) return '<div class="errbox">Unknown class "' + esc(c.id) + '" (not in classes.js). <button class="small" data-rmcls="' + idx + '">Remove</button></div>';
-  var spent = 0; c.owned.forEach(function(o, i){ if (o) spent += stepCost(c.id, i); });
+  var spent = 0; c.owned.forEach(function(o, i){ if (nowOwned(c, i)) spent += stepCost(c.id, i); });
   var u = raceUnlock(c.id);
   var h = '<div class="cls"><div class="head"><span class="name" data-info="class:' + c.id + '">' + esc(rec.name) + "</span>" +
     '<span class="tag gold">Tier ' + rec.tier + "</span>" + (rec.role ? '<span class="tag">' + esc(rec.role) + (rec.secondary ? " / " + esc(rec.secondary) : "") + "</span>" : "") +
-    (isMastered(c) ? '<span class="tag good">Mastered</span>' : "") + (u ? '<span class="tag good">' + esc(u.via) + "</span>" : "") +
+    (isMasteredView(c) ? '<span class="tag good">Mastered</span>' : "") + (u ? '<span class="tag good">' + esc(u.via) + "</span>" : "") +
     '<span class="grow" style="flex:1"></span><span class="dim small">' + spent + " EXP" + (classIpCost(c.id) ? " + 1 IP" : "") + "</span>" +
     '<button class="small" data-mv="' + idx + '" data-dir="-1" title="Move up">▲</button><button class="small" data-mv="' + idx + '" data-dir="1" title="Move down">▼</button>' +
     '<button class="small danger" data-rmcls="' + idx + '">Remove</button></div>';
@@ -19794,7 +19825,7 @@ function classBlock(c, idx){
         ag.weaponProperty || (ag.errand ? "errand action " + ag.errand : "") || ag.note || "") + "</div>";
     }
     h += '<div class="step' + (owned ? " owned" : "") + '"><span class="lv">' + s.level + "</span>" +
-      '<input type="checkbox" data-cls="' + idx + '" data-step="' + i + '"' + (owned ? " checked" : "") + (i === 0 || (!owned && !canBuy) ? " disabled" : "") + ">" +
+      '<input type="checkbox" data-cls="' + idx + '" data-step="' + i + '"' + (nowOwned(c, i) ? " checked" : "") + (i === 0 || (!owned && !canBuy) ? " disabled" : "") + ">" +
       '<div class="body">' + body + "</div><span class=\"cost\">" + (cost ? cost + " EXP" : (dupOf(c.id, i) ? '<span title="You already have this ability from ' + esc(dupOf(c.id, i)) + ': EXP refunded">refunded</span>' : "free")) + "</span></div>";
   });
   // craft expertise picks ("5 expertise in each of 3 different crafts")
@@ -19812,10 +19843,10 @@ function classBlock(c, idx){
   var mom = (LC.masteryOnMastery || {})[c.id];
   if (mom) {
     var mp = (c.picks || {}).mastery || "";
-    h += '<div class="step' + (isMastered(c) ? " owned" : "") + '"><span class="lv">★</span><div class="body"><span class="nm">On mastery</span>: ' + esc(mom.text) + " " +
-      '<select data-cls="' + idx + '" data-pick="mastery"' + (isMastered(c) ? "" : " disabled") + '><option value="">— element —</option>' +
+    h += '<div class="step' + (isMasteredView(c) ? " owned" : "") + '"><span class="lv">★</span><div class="body"><span class="nm">On mastery</span>: ' + esc(mom.text) + " " +
+      '<select data-cls="' + idx + '" data-pick="mastery"' + (isMasteredView(c) ? "" : " disabled") + '><option value="">— element —</option>' +
       mom.options.map(function(o){ return "<option" + (o === mp ? " selected" : "") + ">" + esc(o) + "</option>"; }).join("") + "</select>" +
-      (isMastered(c) && !mp ? ' <span class="warn small">pick one</span>' : "") + "</div></div>";
+      (isMasteredView(c) && !mp ? ' <span class="warn small">pick one</span>' : "") + "</div></div>";
   }
   return h + "</div>";
 }
@@ -21707,6 +21738,7 @@ function openCompare(){
   var h = '<div class="note">Pin your build, make changes, then come back here to see what changed. Or compare with a saved file or a build code.</div>' +
     '<div class="toolbar"><button id="cmpPin" class="gold">Pin current build</button><button id="cmpFile">Compare with a file…</button>' +
     '<button id="cmpSwap"' + (cmpOther ? "" : " disabled") + '>Load the other build</button>' +
+    '<button id="cmpPlanNow">Plan vs Now</button>' +
     '<button id="cmpClear"' + (cmpOther ? "" : " disabled") + ">Clear</button>" +
     '<input id="cmpFileIn" type="file" accept=".json,application/json" hidden></div>' +
     '<details><summary class="small">Compare with a build code</summary><textarea id="cmpCode" rows="2" style="width:100%" placeholder="Paste a code starting with LCP1:"></textarea>' +
@@ -21720,7 +21752,10 @@ function openCompare(){
     cmpOther = { label: (B.name || "Unnamed") + " (pinned " + new Date().toLocaleString() + ")", build: JSON.parse(JSON.stringify(B)) };
     cmpSave(cmpOther); openCompare();
   };
-  $("cmpClear").onclick = function(){ cmpOther = null; cmpSave(null); openCompare(); };
+  $("cmpPlanNow").onclick = function(){
+  var nw = buildNow(); cmpOther = { label: "Now", build: nw ? nw.build : B }; cmpSave(cmpOther); openCompare();
+};
+$("cmpClear").onclick = function(){ cmpOther = null; cmpSave(null); openCompare(); };
   $("cmpSwap").onclick = function(){
     if (!cmpOther || !confirm("Load the other build into the planner? (Undo can bring yours back.)")) return;
     var mine = { label: (B.name || "Unnamed") + " (before swap)", build: JSON.parse(JSON.stringify(B)) };
@@ -21780,6 +21815,16 @@ function cmpTable(other){
   return h + (lists || '<p class="dim small">Same abilities, breakthroughs and proficiencies.</p>');
 }
 $("btnCompare").onclick = function(){ $("moreMenu").open = false; openCompare(); };
+// One file with both builds: the plan and the Now build. Load reads it back and puts Now into Compare.
+$("btnExportBoth").onclick = function(){
+  $("moreMenu").open = false;
+  var nw = buildNow();
+  var text = JSON.stringify({ lcpFormat: "both", plan: B, now: nw ? nw.build : B }, null, 2);
+  var base = (B.name || "unnamed").replace(/[\\\/:*?"<>|]+/g, "").trim() || "unnamed";
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  a.download = base + " - plan and now.json"; document.body.appendChild(a); a.click(); a.remove();
+};
 $("btnCards").onclick = function(){
   if (Object.keys(FOLDED).length) FOLDED = {};
   else document.querySelectorAll("main .card, aside .card").forEach(function(c){ var k = foldKey(c); if (k && k !== "cardIdentity") FOLDED[k] = true; });
@@ -22141,15 +22186,10 @@ function fullSizePages(){
 // The character as she is now: only the roadmap purchases your earned EXP/IP already reach.
 // Returns null when everything planned is already reachable.
 function buildNow(){
-  var rows = roadmap(), earned = expEarnedTotal(), ipE = ipEarnedTotal(), cut = -1, drop;
-  if (B.log && B.log.length) {   // play has started: "now" means creation plus what's ticked ✓ as bought
-    drop = rows.filter(function(r){ return !r.done; }).map(function(r){ return r.key; });
-    if (!drop.length) return null;
-  } else {
-    for (var i = 0; i < rows.length; i++) if (!(rows[i].needEarned <= earned && rows[i].ipNeed <= ipE)) { cut = i; break; }
-    if (cut < 0) return null;
-    drop = rows.slice(cut).map(function(r){ return r.key; });
-  }
+  // Now = the plan with only the roadmap rows ticked done (✓) kept. Nothing else is cut by XP.
+  var rows = roadmap(), drop;
+  drop = rows.filter(function(r){ return !r.done; }).map(function(r){ return r.key; });
+  if (!drop.length) return null;
   var nb = JSON.parse(JSON.stringify(B));
   drop.forEach(function(k){
     var p = k.split("|");
@@ -22420,7 +22460,12 @@ $("fileLoad").onchange = function(){
   var rd = new FileReader();
   rd.onload = function(){
     var txt = String(rd.result || "").trim();
-    try { B = txt.indexOf("LCP1:") === 0 ? readCode(txt) : fixBuild(JSON.parse(txt)); render(); closeDetail(); }
+    try {
+      var o = txt.indexOf("LCP1:") === 0 ? null : JSON.parse(txt);
+      if (o && o.lcpFormat === "both") { B = fixBuild(o.plan); cmpOther = { label: "Now (from export)", build: o.now }; cmpSave(cmpOther); }
+      else B = txt.indexOf("LCP1:") === 0 ? readCode(txt) : fixBuild(o);
+      render(); closeDetail();
+    }
     catch (e) { alert("That file couldn't be read as a planner save."); }
   };
   rd.readAsText(f); this.value = "";
