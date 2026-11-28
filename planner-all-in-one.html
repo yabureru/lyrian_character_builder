@@ -18651,7 +18651,7 @@ function skillOptions(opt){
    1. THE BUILD (everything that gets saved)
    ===================================================================== */
 // Planner release (date of the last update). Shown in the header and in Share summaries.
-var PLANNER_VERSION = "2026-11-14d";
+var PLANNER_VERSION = "2026-11-27";
 var GAME_VERSION = "0.13.3";   // the game version the data matches
 function newBuild(){
   return {
@@ -20186,30 +20186,41 @@ function btBlockers(r){
 }
 function renderBreak(){
   var h = "<h2>Breakthroughs</h2>";
-  h += '<div class="note">You start with 300 EXP that can only be spent here (it does not count toward Spirit Core; unspent is lost). After that, breakthroughs cost normal EXP.</div>';
+  // Now: only breakthroughs taken at creation or ticked ✓ in the roadmap; adding and removing is done on Plan.
+  var nowSet = null;
+  if (viewNow()) { var nwb = buildNow(); if (nwb) { nowSet = {}; nwb.build.bts.forEach(function(b){ nowSet[String(b.u)] = true; }); } }
+  var notYet = nowSet ? B.bts.filter(function(b){ return !nowSet[String(b.u)]; }).length : 0;
+  if (viewNow()) h += '<div class="note">What ' + esc(B.name || "your character") + ' has now: breakthroughs taken at creation or ticked ✓ in the roadmap.' +
+       (notYet ? " " + notYet + " more planned but not bought yet (see Plan)." : "") + " Add or remove breakthroughs on the Plan page.</div>";
+  else h += '<div class="note">You start with 300 EXP that can only be spent here (it does not count toward Spirit Core; unspent is lost). After that, breakthroughs cost normal EXP.</div>';
   if (B.bts.length) {
     h += "<h3>Taken</h3>";
     var seen = {};
     B.bts.forEach(function(b, i){
+      if (nowSet && !nowSet[String(b.u)]) { seen[b.id] = (seen[b.id] || 0) + 1; return; }
       var r = BTS[b.id]; if (!r) { h += '<div class="errbox">Unknown breakthrough ' + esc(b.id) + ' <button class="small" data-rmbt="' + i + '">Remove</button></div>'; return; }
       var n = seen[b.id] || 0; seen[b.id] = n + 1;
       h += '<div class="li"><div class="top"><span class="name" data-info="bt:' + r.id + '">' + esc(r.name) + "</span>" + (n ? '<span class="tag">#' + (n + 1) + "</span>" : "") +
         (C.btRedundant[i] ? '<span class="tag ' + (C.btRedundant[i].later ? "" : "warn") + '">' + (C.btRedundant[i].later ? "covered later" : C.btRedundant[i].all ? "redundant" : "overlaps") + "</span>" : "") +
-        '<span class="grow"></span><span class="dim small">' + btCostAt(b.id, n) + ' EXP</span> <button class="small danger" data-rmbt="' + i + '">Remove</button></div>' +
+        '<span class="grow"></span><span class="dim small">' + btCostAt(b.id, n) + ' EXP</span>' + (viewNow() ? "" : ' <button class="small danger" data-rmbt="' + i + '">Remove</button>') + "</div>" +
         (C.btRedundant[i] ? (C.btRedundant[i].later
             ? '<div class="small dim">Covered later: ' + esc(C.btRedundant[i].text) + "." + (C.btRedundant[i].all ? " It's still useful until then; after that it adds nothing, so skip it if you won't need the proficiency before." : "") + "</div>"
             : '<div class="small warn">' + esc(C.btRedundant[i].all ? "Gives you nothing new: " + C.btRedundant[i].text + ". Consider removing it." : "Partly overlaps: " + C.btRedundant[i].text.replace(/^partly overlaps: /, "") + ".") + "</div>") : "") +
         btPickHtml(r, b, i) + "</div>";
     });
   }
+  if (!viewNow()) {
   h += "<h3>Add a breakthrough</h3>";
   h += '<div class="toolbar"><input type="search" id="btSearch" placeholder="Search breakthroughs..." value="' + esc(ui.btSearch) + '">' +
        '<label class="small"><input type="checkbox" id="btOk"' + (ui.btOnlyOk ? " checked" : "") + "> only ones I can take</label></div>";
   h += '<div class="list" id="btList"></div>';
+  }
   $("cardBreak").innerHTML = h;
-  $("btSearch").oninput = function(){ ui.btSearch = this.value; drawBtList(); };
-  $("btOk").onchange = function(){ ui.btOnlyOk = this.checked; drawBtList(); };
-  drawBtList();
+  if ($("btSearch")) {
+    $("btSearch").oninput = function(){ ui.btSearch = this.value; drawBtList(); };
+    $("btOk").onchange = function(){ ui.btOnlyOk = this.checked; drawBtList(); };
+    drawBtList();
+  }
   document.querySelectorAll("[data-rmbt]").forEach(function(b){ b.onclick = function(){ B.bts.splice(num(this.dataset.rmbt), 1); render(); }; });
   document.querySelectorAll("[data-btpick]").forEach(function(sel){
     sel.onchange = function(){ var b = B.bts[num(this.dataset.bt)]; b.pick = b.pick || {}; b.pick[this.dataset.btpick] = this.value; render(); };
@@ -20342,7 +20353,9 @@ var LOG_KINDS = {
   job:   { label: "Job (use the week's IP: +150 Clim)", useIp: true, clim: 150, text: "Job" },
   learn: { label: "Learn a class (use the week's IP)", ip: 1, text: "Learn class: " },
   ipuse: { label: "Other IP action (use the week's IP)", useIp: true, text: "Crafting / Gather / Appraise..." },
-  expo:  { label: "Expedition (75 EXP a week, +25 with a journal)", exp: 100, text: "Expedition", lock: true },
+  // Mirane guide: 75 EXP per week of lockout (part of a week counts as a whole week), +25 a week for a journal.
+  expo:  { label: "Expedition, 1 week locked out (+75 EXP)", exp: 75, text: "Expedition", lock: true },
+  journal: { label: "Expedition journal handed in (+25 EXP a week)", exp: 25, text: "Expedition journal" },
   sale:  { label: "Sold something / Clim reward", clim: 0, text: "Sold " },
   spend: { label: "Paid for a service (not an item)", clim: 0, text: "Paid for " },
   other: { label: "Other (type the amounts)", text: "" }
@@ -20352,6 +20365,7 @@ function renderLog(){
   var L = B.log || (B.log = []), h = "<h2>Progress log</h2>";
   h += '<div class="note">Track what happens after creation, like the Mirane sheet\'s EXP &amp; Transactions tab: weekly IP, training, jobs, expeditions and Clim. ' +
        "Each week's IP has to be used that week (it doesn't carry over), so an IP action like Train just uses it; only Learn a class adds IP for your planned classes. " +
+       "Expeditions: 75 EXP for each week you're locked out (even part of a week counts as a whole week), so add one row per week or type the total; add a journal row (+25) for each week you hand one in. " +
        "Everything here adds to the EXP, IP and Clim in Pools. Items you buy go in Items (they're counted there), so only log Clim you earn or spend on services.</div>";
   h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0"><select id="logKind">' +
        Object.keys(LOG_KINDS).map(function(k){ return '<option value="' + k + '">' + esc(LOG_KINDS[k].label) + "</option>"; }).join("") +
